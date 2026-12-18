@@ -36,6 +36,26 @@ body {
     transform: translateY(12px);
   }
 }
+/* a king in check glows in as the move lands */
+.cl-check {
+  animation: cl-glow 520ms ease-out 180ms both;
+}
+@keyframes cl-glow {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+/* "How it's calculated" disclosures */
+.cl-info > summary {
+  list-style: none;
+}
+.cl-info > summary::-webkit-details-marker {
+  display: none;
+}
+.cl-info[open] > summary .cl-chev {
+  transform: rotate(180deg);
+}
 .cl-pulse {
   animation: cl-pulse 1.4s ease-in-out infinite;
 }
@@ -55,4 +75,10 @@ body {
   .cl-arrow {
     stroke-dashoffset: 0;
   }
+}
+.cl-noscroll {
+  scrollbar-width: none;
+}
+.cl-noscroll::-webkit-scrollbar {
+  display: none;
 }

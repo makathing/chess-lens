@@ -6,6 +6,9 @@ import { buildReport, score, sessions } from "@/analysis/report";
 import { buildInsights, confidence, wilsonHalfWidth } from "@/analysis/insights";
 import { kingSquare, rel, sqIndex, sqName } from "@/chess/squares";
 import { numbered, openingName } from "@/chess/openings";
+import { positions } from "@/board/positions";
+import { personality } from "@/analysis/personality";
+import { buildPlan, targetFor } from "@/analysis/plan";
 import type { Game, GameX, RawGame } from "@/data/types";
 
 const raw = (JSON.parse(readFileSync("test/fixtures/sacarov-sample.json", "utf8")) as { games: RawGame[] }).games;
@@ -116,5 +119,51 @@ describe("openings", () => {
   it("numbers moves", () => {
     expect(numbered(["e4", "e5", "Nc3"])).toBe("1.e4 e5 2.Nc3");
     expect(numbered(["c5"], 1)).toBe("1…c5");
+  });
+});
+
+describe("positions", () => {
+  it("flags check and mate with the king's square", () => {
+    const steps = positions(["e4", "g5", "d4", "f5", "Qh5#"]);
+    expect(steps.at(-1)!.mate).toBe("e8");
+    expect(steps.at(-1)!.check).toBe("e8");
+    expect(steps.slice(0, -1).every((s) => !s.check)).toBe(true);
+  });
+  it("flags a plain check without mate", () => {
+    const steps = positions(["e4", "f5", "Qh5+"]);
+    expect(steps.at(-1)!.check).toBe("e8");
+    expect(steps.at(-1)!.mate).toBeUndefined();
+  });
+});
+
+describe("v2 analysis", () => {
+  const r = buildReport(games, "blitz");
+  it("puts every loss in exactly one phase", () => {
+    const p = r.phases;
+    expect(p.opening + p.middlegame + p.endgame + p.never).toBe(r.all.l);
+  });
+  it("covers every game in the rating-gap buckets", () => {
+    expect(r.vsRating.reduce((a, b) => a + b.t.n, 0)).toBe(r.all.n);
+  });
+  it("scores personality traits inside 0–100", () => {
+    const p = personality(r)!;
+    expect(p).not.toBeNull();
+    for (const t of p.traits) {
+      expect(t.value).toBeGreaterThanOrEqual(0);
+      expect(t.value).toBeLessThanOrEqual(100);
+    }
+    expect(p.type.key).not.toBe(p.streak.key);
+    expect(personality(r)!.type.key).toBe(p.type.key); // deterministic
+  });
+  it("prices time trouble as share × score gap", () => {
+    const ins = buildInsights(r).find((i) => i.id === "clock-trouble");
+    if (!ins) return;
+    const t = r.clock.trouble, c = r.clock.calm;
+    expect(ins.cost).toBeCloseTo((t.n / r.all.n) * (score(c) - score(t)) * 100, 6);
+  });
+  it("sets targets a fifth better, at least 3 points", () => {
+    expect(targetFor(0.33, false)).toBeCloseTo(0.264, 6);
+    expect(targetFor(0.1, false)).toBeCloseTo(0.07, 6);
+    for (const step of buildPlan(buildInsights(r))) expect(step.target).toBeLessThan(step.now + (step.higherIsBetter ? 1 : 0));
   });
 });

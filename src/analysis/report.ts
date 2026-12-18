@@ -5,6 +5,21 @@ import { rankOf } from "@/chess/squares";
 export const TREE_DEPTH = 12;
 /** Below this share of the starting clock you are "in time trouble". */
 export const TROUBLE = 0.1;
+/** A game is "lost on the board" from the first move you are this many points of material behind. */
+export const SWING = 3;
+export const PHASES = [
+  { key: "opening", label: "Opening", range: "by move 15", max: 15 },
+  { key: "middlegame", label: "Middlegame", range: "moves 16–35", max: 35 },
+  { key: "endgame", label: "Endgame", range: "move 36 on", max: Infinity },
+] as const;
+export type Phase = (typeof PHASES)[number]["key"];
+export const RATING_GAPS = [
+  { label: "Much stronger", range: "+200 or more", min: 200, max: Infinity },
+  { label: "Stronger", range: "+50 to +199", min: 50, max: 200 },
+  { label: "Even", range: "within 50", min: -50, max: 50 },
+  { label: "Weaker", range: "−50 to −199", min: -200, max: -50 },
+  { label: "Much weaker", range: "−200 or less", min: -Infinity, max: -200 },
+] as const;
 
 export interface Tally {
   n: number;
@@ -65,7 +80,22 @@ export interface Report {
   sig: { best?: SigGame; fastestMate?: SigGame; longest?: SigGame; toughest?: SigGame };
   rating: { t: number; r: number }[];
   sessions: { byIndex: { label: string; t: Tally }[]; afterLoss: Tally; afterWin: Tally; count: number };
-  examples: { backRankMate?: string; flagWhileAhead?: string; troubleCollapse?: { id: string; ply: number; mat: number } };
+  examples: {
+    backRankMate?: string;
+    flagWhileAhead?: string;
+    troubleCollapse?: { id: string; ply: number; mat: number };
+    earlyCollapse?: { id: string; ply: number };
+  };
+  /** Up to three recent game ids for each kind of leak, newest first. */
+  samples: Record<"trouble" | "flag" | "backRank" | "early" | "mated", string[]>;
+  /** When each loss first fell SWING points behind. */
+  phases: Record<Phase | "never", number>;
+  conversion: Tally; // games where you were ever SWING+ points up
+  comeback: Tally; // games where you were ever SWING+ points down
+  vsRating: { label: string; range: string; t: Tally }[];
+  form: { first100: Tally; last100: Tally; lastYear: Tally; bestStreak: number; peak?: { r: number; t: number }; current?: number };
+  length: { avgMoves: number; short: Tally; long: Tally };
+  variety: { openings: number; for80: number; gambits: Tally };
 }
 
 const fmtDate = (s: number) => new Date(s * 1000).toLocaleDateString("en-US", { month: "short", year: "numeric" });
@@ -106,6 +136,19 @@ export function buildReport(allGames: GameX[], tc: TimeClass): Report {
   let best: GameX | undefined, fastest: GameX | undefined, longest: GameX | undefined, toughest: GameX | undefined;
   let backRankMate: string | undefined, flagWhileAhead: string | undefined;
   let troubleCollapse: Report["examples"]["troubleCollapse"];
+  let earlyCollapse: Report["examples"]["earlyCollapse"];
+  const samples: Report["samples"] = { trouble: [], flag: [], backRank: [], early: [], mated: [] };
+  const push = (k: keyof Report["samples"], id: string) => {
+    samples[k].unshift(id);
+    if (samples[k].length > 3) samples[k].pop();
+  };
+  const phases: Report["phases"] = { opening: 0, middlegame: 0, endgame: 0, never: 0 };
+  const conversion = tally(), comeback = tally();
+  const vsRating = RATING_GAPS.map((b) => ({ label: b.label, range: b.range, t: tally() }));
+  const short = tally(), long = tally();
+  let moveSum = 0;
+  const openingCount = new Map<string, number>();
+  const gambits = tally();
 
   for (const g of games) {
     const f = g.f;
@@ -117,9 +160,11 @@ export function buildReport(allGames: GameX[], tc: TimeClass): Report {
     if (f.matedAt !== null) {
       heat.matedAt[f.matedAt]++;
       mated.n++;
+      push("mated", g.id);
       if (rankOf(f.matedAt) === 1) {
         mated.backRank++;
         backRankMate = g.id; // keeps the most recent
+        push("backRank", g.id);
       }
     }
     if (f.mateGivenAt !== null) {
@@ -148,6 +193,7 @@ export function buildReport(allGames: GameX[], tc: TimeClass): Report {
           lostOnTimeAhead++;
           flagWhileAhead = g.id;
         }
+        push("flag", g.id);
       } else if (g.how === "checkmated") lostByMate++;
     }
     // ahead on the board when the clock ran low, and lost anyway
@@ -158,9 +204,33 @@ export function buildReport(allGames: GameX[], tc: TimeClass): Report {
         const mv = Math.floor(i / 2) + 1;
         const mat = f.material[mv] ?? f.material[mv - 1] ?? 0;
         if (mat >= 2) troubleCollapse = { id: g.id, ply: i + 1, mat };
+        push("trouble", g.id);
         break;
       }
     }
+    // swings: when you first fell behind, and whether you were ever well ahead or behind
+    const firstDown = f.material.findIndex((m) => m !== undefined && m <= -SWING);
+    if (f.material.some((m) => m >= SWING)) add(conversion, g);
+    if (firstDown >= 0) add(comeback, g);
+    if (g.outcome === "L") {
+      if (firstDown < 0) phases.never++;
+      else {
+        const ph = PHASES.find((p) => firstDown <= p.max)!;
+        phases[ph.key]++;
+        if (ph.key === "opening") {
+          earlyCollapse = { id: g.id, ply: Math.min(f.plies, firstDown * 2) };
+          push("early", g.id);
+        }
+      }
+    }
+    const gap = g.oppRating - g.myRating;
+    add(vsRating[RATING_GAPS.findIndex((b) => gap >= b.min && gap < b.max)].t, g);
+    const gameMoves = Math.ceil(f.plies / 2);
+    moveSum += gameMoves;
+    if (gameMoves <= 25) add(short, g);
+    if (gameMoves > 50) add(long, g);
+    if (g.opening) openingCount.set(g.opening, (openingCount.get(g.opening) ?? 0) + 1);
+    if (/gambit/i.test(g.opening)) add(gambits, g);
     if (g.outcome !== "D") {
       const key = g.outcome as "W" | "L";
       for (let mv = 1; mv <= 60 && mv < f.material.length; mv++) {
@@ -195,6 +265,15 @@ export function buildReport(allGames: GameX[], tc: TimeClass): Report {
   const lostPerGame = Object.fromEntries(Object.entries(lost).map(([k, v]) => [k, v / n])) as Report["pieces"]["lostPerGame"];
   const avg = (k: "W" | "L") => matSum[k].map((v, i) => (matN[k][i] >= 30 ? v / matN[k][i] : null));
 
+  // openings it takes to cover 80% of games
+  const counts = [...openingCount.values()].sort((a, b) => b - a);
+  let covered = 0, for80 = 0;
+  for (const c of counts) {
+    if (covered >= 0.8 * n) break;
+    covered += c;
+    for80++;
+  }
+
   const moveCount = (g: GameX) => Math.ceil(g.f.plies / 2);
   const sig: Report["sig"] = {};
   if (best) sig.best = { id: best.id, label: "Best win", why: `Beat a ${best.oppRating.toLocaleString("en-US")} · ${fmtDate(best.end)} · ${howWon(best.how)}` };
@@ -220,7 +299,15 @@ export function buildReport(allGames: GameX[], tc: TimeClass): Report {
     sig,
     rating,
     sessions: sessions(games),
-    examples: { backRankMate, flagWhileAhead, troubleCollapse },
+    examples: { backRankMate, flagWhileAhead, troubleCollapse, earlyCollapse },
+    samples,
+    phases,
+    conversion,
+    comeback,
+    vsRating,
+    form: form(games),
+    length: { avgMoves: games.length ? moveSum / games.length : 0, short, long },
+    variety: { openings: openingCount.size, for80, gambits },
   };
 }
 
@@ -231,6 +318,22 @@ function resultWord(g: GameX) {
   if (g.outcome === "D") return "drawn";
   if (g.outcome === "W") return `won ${howWon(g.how)}`;
   return g.how === "timeout" ? "lost on time" : g.how === "checkmated" ? "lost to mate" : "lost";
+}
+
+function form(games: GameX[]): Report["form"] {
+  const first100 = tally(), last100 = tally(), lastYear = tally();
+  games.slice(0, 100).forEach((g) => add(first100, g));
+  games.slice(-100).forEach((g) => add(last100, g));
+  const end = games.length ? games[games.length - 1].end : 0;
+  games.filter((g) => g.end > end - 365 * 86400).forEach((g) => add(lastYear, g));
+  let best = 0, run = 0;
+  let peak: Report["form"]["peak"];
+  for (const g of games) {
+    run = g.outcome === "W" ? run + 1 : 0;
+    best = Math.max(best, run);
+    if (!peak || g.myRating > peak.r) peak = { r: g.myRating, t: g.end };
+  }
+  return { first100, last100, lastYear, bestStreak: best, peak, current: games[games.length - 1]?.myRating };
 }
 
 /** A session is a run of games with less than 30 minutes between them. */

@@ -2,6 +2,8 @@ import { useMemo } from "react";
 import { usePlayer } from "@/data/usePlayer";
 import { buildReport, timeClasses } from "@/analysis/report";
 import { buildInsights } from "@/analysis/insights";
+import { personality as readPersonality } from "@/analysis/personality";
+import { LogoMark } from "@/ui/Logo";
 import type { TimeClass } from "@/data/types";
 import { go, type Route } from "@/lib/route";
 import { fmt } from "@/lib/hooks";
@@ -21,21 +23,22 @@ export function PlayerPage({ route }: { route: Route }) {
   const tc = classes.find((c) => c.tc === wanted)?.tc ?? classes[0]?.tc;
   const report = useMemo(() => (state.status === "ready" && tc ? buildReport(state.games, tc) : null), [state, tc]);
   const insights = useMemo(() => (report ? buildInsights(report) : []), [report]);
+  const persona = useMemo(() => (report ? readPersonality(report) : null), [report]);
 
   const nav = (
     <>
-      <a href={`#${base}`} className={route.page === "report" ? "text-accent" : "hover:text-accent"} aria-current={route.page === "report" ? "page" : undefined}>
+      <a href={`#${base}${tc ? `?tc=${tc}` : ""}`} className={`rounded-lg px-3 py-1.5 ${route.page === "report" ? "bg-ink text-white" : "hover:bg-accent-soft"}`} aria-current={route.page === "report" ? "page" : undefined}>
         Report
       </a>
-      <a href={`#${base}/explore${tc ? `?tc=${tc}` : ""}`} className={route.page === "explore" ? "text-accent" : "hover:text-accent"} aria-current={route.page === "explore" ? "page" : undefined}>
-        Explorer
+      <a href={`#${base}/explore${tc ? `?tc=${tc}` : ""}`} className={`rounded-lg px-3 py-1.5 ${route.page === "explore" ? "bg-ink text-white" : "hover:bg-accent-soft"}`} aria-current={route.page === "explore" ? "page" : undefined}>
+        Openings & games
       </a>
     </>
   );
 
   return (
     <div className="min-h-screen">
-      <Header>{nav}</Header>
+      <Header aside={<UserForm compact />}>{nav}</Header>
       <main>
         {state.status === "loading" && (
           <>
@@ -47,20 +50,21 @@ export function PlayerPage({ route }: { route: Route }) {
         {state.status === "ready" && !report && <EmptyState user={route.user} hasDaily={state.player.games.length > 0} />}
         {state.status === "ready" && report && tc && (
           <>
-            <section className="mx-auto max-w-[1200px] px-5 pt-4 sm:px-8">
+            <section className="mx-auto max-w-[1200px] px-5 pt-8 sm:px-8">
               <div className="flex flex-wrap items-end justify-between gap-6">
-                <div className="flex items-center gap-4">
-                  {state.player.profile.avatar ? (
-                    <img src={state.player.profile.avatar} alt="" className="h-16 w-16 rounded-xl border-2 border-ink object-cover" />
-                  ) : (
-                    <div className="grid h-16 w-16 place-items-center rounded-xl border-2 border-ink bg-[#dfe5ec] text-2xl font-extrabold">{state.player.profile.username?.[0]?.toUpperCase()}</div>
-                  )}
-                  <div>
-                    <h1 className="text-[clamp(28px,4vw,40px)] font-extrabold leading-none tracking-[-0.03em]">
+                <div className="flex min-w-0 items-center gap-5">
+                  <LogoMark size={84} className="shrink-0 max-sm:h-16 max-sm:w-16" />
+                  <div className="min-w-0">
+                    <h1 className="break-words text-[clamp(32px,5vw,52px)] font-extrabold leading-none tracking-[-0.045em]">
                       {state.player.profile.title && <span className="mr-2 rounded bg-loss px-1.5 py-0.5 align-middle text-sm text-white">{state.player.profile.title}</span>}
                       {state.player.profile.username ?? route.user}
                     </h1>
-                    <p className="mt-1.5 text-sm text-ink-2">
+                    <p className="mt-2 text-[15px] text-ink-2">
+                      {persona && route.page === "report" && (
+                        <>
+                          <a href="#s-you" onClick={(e) => { e.preventDefault(); document.getElementById("s-you")?.scrollIntoView(); }} className="font-bold text-accent hover:underline">{persona.type.name}</a> ·{" "}
+                        </>
+                      )}
                       {state.player.profile.name && <>{state.player.profile.name} · </>}
                       {fmt(state.games.length)} games over {state.player.months} months
                       {state.player.profile.joined && <> · joined {new Date(state.player.profile.joined * 1000).toLocaleDateString("en-US", { month: "short", year: "numeric" })}</>}
@@ -75,7 +79,7 @@ export function PlayerPage({ route }: { route: Route }) {
                   })}
                 </div>
               </div>
-              <div className="mt-6 flex flex-wrap items-center gap-3 border-b-2 border-ink pb-3">
+              <div className="mt-6 flex flex-wrap items-center gap-3">
                 <span className="text-sm font-semibold text-ink-2" id="tc-label">Analysing</span>
                 <div role="tablist" aria-labelledby="tc-label" className="flex flex-wrap gap-2">
                   {classes.map((c) => (
@@ -90,13 +94,10 @@ export function PlayerPage({ route }: { route: Route }) {
                     </button>
                   ))}
                 </div>
-                <div className="ml-auto w-full max-w-[360px]">
-                  <UserForm compact />
-                </div>
               </div>
             </section>
             {route.page === "report" ? (
-              <Report report={report} insights={insights} base={base} />
+              <Report report={report} insights={insights} personality={persona} base={base} />
             ) : (
               <Explorer report={report} params={route.params} base={base} />
             )}

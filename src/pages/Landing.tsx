@@ -4,14 +4,14 @@ import { Footer, Header, Kicker, Term, UserForm } from "@/ui/kit";
 import { DEMO } from "./demo";
 
 const FEATURES = [
-  { k: "King safety", t: "A heatmap of every square your king was mated on, folded to your side of the board." },
-  { k: "The clock", t: "How your score changes once you’re short of time, and how many games the clock took." },
-  { k: "Openings", t: "Your whole opening tree, named, scored against your own average, and playable." },
-  { k: "Your games", t: "Replay any game with both clocks, the material count, and an on-demand Stockfish review." },
+  { k: "Your chess personality", t: "Five traits scored from your games and openings, and the playing style they add up to." },
+  { k: "Where your points go", t: "Every leak ranked by the points it costs you per 100 games, each shown on a board from your own games." },
+  { k: "Openings to keep or fix", t: "Your main lines scored against your own average, with the whole opening tree to explore." },
+  { k: "A plan for the month", t: "Your three biggest leaks turned into drills, targets and games to review." },
 ];
 
 export function Landing() {
-  const r = useReplay(DEMO.sans, { from: 0, autoplay: true, loop: true, interval: 650 });
+  const r = useReplay(DEMO.sans, { from: 0, autoplay: true, loop: true, interval: 1200 });
   const moveNo = Math.ceil(r.ply / 2);
   return (
     <div className="min-h-screen">
@@ -22,7 +22,7 @@ export function Landing() {
             <Kicker>1. e4 · your games, analysed</Kicker>
             <h1 className="text-[clamp(40px,6vw,64px)] font-extrabold leading-[1.02] tracking-display">Every game you’ve played, read back to you.</h1>
             <p className="max-w-[520px] text-lg leading-relaxed text-ink-2">
-              Type a Chess.com username. Chess Lens pulls every public game and ranks what matters most: where your king gets caught on the <Term t="back rank" />, how the clock treats you, and which openings carry you.
+              Type a Chess.com username. Chess Lens pulls every public game and reads them back the way a coach would: what kind of player you are, where your points go, from the clock to your <Term t="back rank" />, and what to work on next.
             </p>
             <div className="mt-1">
               <UserForm />
@@ -31,14 +31,14 @@ export function Landing() {
           </div>
           <figure className="mx-auto w-full max-w-[440px] flex-[0_1_440px]">
             <div className="overflow-hidden rounded-[10px] shadow-[0_0_0_2px_#11263c,0_10px_0_#11263c]">
-              <Board fen={r.step.fen} lastMove={r.step} label={`A replay of ${DEMO.caption}, move ${moveNo}`} speed={240} />
+              <Board fen={r.step.fen} lastMove={r.step} label={`A replay of ${DEMO.caption}, move ${moveNo}`} />
             </div>
             <figcaption className="flex justify-between gap-3 pt-4 text-[13px] text-ink-2">
               <span>
                 Now replaying: <a href={DEMO.url} className="font-semibold text-ink hover:text-accent">{DEMO.caption}</a>
               </span>
               <span className="font-mono tabular-nums">
-                {moveNo ? `${moveNo}${r.ply % 2 ? "." : "…"} ${r.step.san}` : "start"}
+                {moveNo ? `${moveNo}${r.ply % 2 ? "." : "…"} ${r.step.san}${r.step.mate ? " · mate" : r.step.check ? " · check" : ""}` : "start"}
               </span>
             </figcaption>
           </figure>

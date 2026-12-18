@@ -52,6 +52,10 @@ export const ADVICE = {
     context: "Your results hold up deep into a session. Long sessions aren’t costing you points.",
     tryThis: "Nothing to fix here. If anything, longer sessions are a fine way for you to practise.",
   },
+  early: {
+    context: "Losing 3 points of material in the opening usually comes from one missed tactic: a piece left hanging, a fork, or a pin. Blitz players rarely recover from it.",
+    tryThis: "Before every move in the first 15, ask one question: what does my opponent’s last move attack? Then check your move doesn’t leave a piece undefended.",
+  },
   castling: {
     context: "Games where you never castle leave the king in the centre, where open files and checks arrive fastest.",
     tryThis: "In open positions aim to castle within the first ten moves unless the queens are off the board.",

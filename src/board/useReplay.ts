@@ -14,7 +14,7 @@ export interface ReplayOptions {
 
 /** Steps through a game. With reduced motion it never autoplays and lands on the final position. */
 export function useReplay(sans: string[], opts: ReplayOptions = {}) {
-  const { from = 0, autoplay = false, loop = false, hold = 2200, interval = 900 } = opts;
+  const { from = 0, autoplay = false, loop = false, hold = 3200, interval = 1400 } = opts;
   const reduced = useReducedMotion();
   const steps: Step[] = useMemo(() => positions(sans), [sans]);
   const last = steps.length - 1;
@@ -34,9 +34,9 @@ export function useReplay(sans: string[], opts: ReplayOptions = {}) {
       setPlaying(false);
       return;
     }
-    const t = setTimeout(() => setPly((p) => (p >= last ? start : p + 1)), atEnd ? hold : ply === start && loop ? 700 : interval);
+    const t = setTimeout(() => setPly((p) => (p >= last ? start : p + 1)), atEnd ? hold : ply === start && loop ? 900 : steps[ply]?.check ? interval + 600 : interval);
     return () => clearTimeout(t);
-  }, [playing, ply, last, loop, start, hold, interval]);
+  }, [playing, ply, last, loop, start, hold, interval, steps]);
 
   const seek = useCallback((p: number) => setPly(Math.max(0, Math.min(last, p))), [last]);
   const toggle = useCallback(() => {

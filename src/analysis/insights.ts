@@ -3,13 +3,13 @@ import type { AdviceKey, Term } from "@/chess/context";
 import { numbered, openingName } from "@/chess/openings";
 import { score, type Report, type Tally, type TreeNode } from "./report";
 
-export type Chapter = "king" | "clock" | "openings" | "material" | "habits";
-export const CHAPTERS: Record<Chapter, { title: string; kicker: string }> = {
-  king: { title: "King safety", kicker: "Where games are decided" },
-  clock: { title: "The clock", kicker: "Time is part of the position" },
-  openings: { title: "Openings", kicker: "The first moves you choose" },
-  material: { title: "Material & pieces", kicker: "What you trade and what you keep" },
-  habits: { title: "Habits", kicker: "Castling, promotion and sessions" },
+export type Chapter = "king" | "clock" | "openings" | "decided" | "habits";
+export const CHAPTERS: Record<Chapter, { title: string }> = {
+  king: { title: "King safety" },
+  clock: { title: "The clock" },
+  openings: { title: "Openings" },
+  decided: { title: "Turning points" },
+  habits: { title: "Habits" },
 };
 
 export type Evidence =
@@ -37,6 +37,16 @@ export interface Insight {
   advice: AdviceKey;
   terms: Term[];
   evidence: Evidence[];
+  /**
+   * Points per 100 games this costs you (weak) or earns you (strong).
+   * Conditions: share of games affected × score gap. Events (losses on time, mates, early collapses): share of games × 50,
+   * the points you'd get back if half of those games were saved.
+   */
+  cost: number;
+  /** The rate a plan step tracks, 0–1. */
+  rate?: { now: number; label: string; higherIsBetter?: boolean };
+  /** Recent example games, newest first. */
+  samples?: string[];
   replay?: { gameId: string; lastPlies?: number; fromPly?: number; caption: string };
 }
 
@@ -59,8 +69,8 @@ export function confidence(effectPts: number, p: number, n: number): number {
 export function rankInsights(list: Omit<Insight, "rank" | "priority">[], p: (i: Omit<Insight, "rank" | "priority">) => number): Insight[] {
   return list
     .filter((i) => i.n >= MIN_N)
-    .map((i) => ({ ...i, rank: 0, priority: Math.abs(i.effect) * (0.35 + 0.65 * Math.min(1, i.reach * 2)) * confidence(i.effect, p(i), i.n) }))
-    .filter((i) => i.priority > 0.5)
+    .map((i) => ({ ...i, rank: 0, priority: Math.abs(i.cost) * confidence(i.effect, p(i), i.n) }))
+    .filter((i) => i.priority > 0.25)
     .sort((a, b) => b.priority - a.priority)
     .map((i, k) => ({ ...i, rank: k + 1 }));
 }
@@ -95,6 +105,9 @@ export function buildInsights(r: Report): Insight[] {
       n: trouble.n,
       effect: diff,
       reach: trouble.n / N,
+      cost: (trouble.n / N) * diff,
+      rate: { now: trouble.n / N, label: "of games reach time trouble" },
+      samples: r.samples.trouble,
       advice: "clock",
       terms: ["time trouble", "score"],
       evidence: [{ kind: "chart", chart: "clockBuckets" }],
@@ -123,6 +136,9 @@ export function buildInsights(r: Report): Insight[] {
       n: r.clock.losses,
       effect: share * 100 * 0.6,
       reach: r.clock.lostOnTime / N,
+      cost: (r.clock.lostOnTime / N) * 50,
+      rate: { now: share, label: "of losses are on time" },
+      samples: r.samples.flag,
       advice: "flagging",
       terms: ["flag", "material"],
       evidence: r.examples.flagWhileAhead ? [{ kind: "game", gameId: r.examples.flagWhileAhead, lastPlies: 10 }] : [{ kind: "chart", chart: "clockBuckets" }],
@@ -145,6 +161,9 @@ export function buildInsights(r: Report): Insight[] {
       n: r.mated.n,
       effect: (r.mated.backRank / Math.max(1, r.all.l)) * 100 * 1.6,
       reach: r.mated.backRank / N,
+      cost: (r.mated.backRank / N) * 50,
+      rate: { now: r.mated.n / Math.max(1, r.all.l), label: "of losses end in checkmate" },
+      samples: r.samples.backRank,
       advice: "backRank",
       terms: ["back rank", "back-rank mate", "luft"],
       evidence: [{ kind: "heat", layer: "matedAt" }],
@@ -181,12 +200,41 @@ export function buildInsights(r: Report): Insight[] {
         n: hit.t.n,
         effect: hit.diff,
         reach: hit.t.n / N,
+        cost: (hit.t.n / N) * Math.abs(hit.diff),
+        rate: { now: score(hit.t), label: `score in ${L.moves}`, higherIsBetter: true },
         advice: sign > 0 ? "strongLine" : "weakLine",
         terms: ["opening tree", "repertoire"],
         evidence: [{ kind: "line", color, key: hit.t.key }],
         p: score(hit.t),
       });
     }
+  }
+
+  // 4b · Losses decided in the opening
+  const early = r.phases.opening;
+  if (r.all.l >= MIN_N && early >= MIN_N) {
+    const share = early / r.all.l;
+    const ec = r.examples.earlyCollapse;
+    out.push({
+      id: "early",
+      chapter: "decided",
+      tone: share >= 0.3 ? "weak" : "note",
+      tag: "early collapses",
+      headline: `${pct(share)} of your losses are already decided by move 15: you’re 3 points of material down before the middlegame starts.`,
+      metric: { value: pct(share), label: `of ${r.all.l.toLocaleString()} losses were 3+ points down by move 15` },
+      baseline: { value: early.toLocaleString(), label: "games" },
+      n: r.all.l,
+      effect: share * 100 * 0.6,
+      reach: early / N,
+      cost: (early / N) * 50,
+      rate: { now: share, label: "of losses decided by move 15" },
+      samples: r.samples.early,
+      advice: "early",
+      terms: ["material"],
+      evidence: ec ? [{ kind: "game", gameId: ec.id, lastPlies: 8 }] : [],
+      replay: ec ? { gameId: ec.id, fromPly: Math.max(0, ec.ply - 6), caption: "Your most recent loss that was over by move 15" } : undefined,
+      p: share,
+    });
   }
 
   // 5 · Colour gap
@@ -204,6 +252,8 @@ export function buildInsights(r: Report): Insight[] {
         n: Math.min(r.colour.w.n, r.colour.b.n),
         effect: Math.abs(diff) * 0.8,
         reach: 0.5,
+        cost: (Math.min(r.colour.w.n, r.colour.b.n) / N) * Math.abs(diff) * 0.5,
+        rate: { now: score(diff > 0 ? r.colour.b : r.colour.w), label: `score with ${weaker}`, higherIsBetter: true },
         advice: "colour",
         terms: ["repertoire", "score"],
         evidence: [{ kind: "chart", chart: "colour" }],
@@ -230,6 +280,8 @@ export function buildInsights(r: Report): Insight[] {
       n: afterLoss.n,
       effect: tilt ? diff : Math.max(0, 6 - Math.abs(diff)) * 0.5,
       reach: afterLoss.n / N,
+      cost: tilt ? (afterLoss.n / N) * diff : 0,
+      rate: { now: score(afterLoss), label: "score in the game after a loss", higherIsBetter: true },
       advice: tilt ? "tilt" : "noTilt",
       terms: ["score"],
       evidence: [{ kind: "chart", chart: "sessions" }],
@@ -254,6 +306,8 @@ export function buildInsights(r: Report): Insight[] {
         n: none.n,
         effect: diff,
         reach: none.n / N,
+        cost: (none.n / N) * diff,
+        rate: { now: none.n / N, label: "of games without castling" },
         advice: "castling",
         terms: ["castling"],
         evidence: [{ kind: "chart", chart: "castling" }],

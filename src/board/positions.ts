@@ -1,10 +1,15 @@
 import { Chess } from "chess.js";
+import { kingSquare } from "@/chess/squares";
 
 export interface Step {
   fen: string;
   from?: string;
   to?: string;
   san?: string;
+  /** Square of the king that is in check after this move, if any. */
+  check?: string;
+  /** Square of the king that is checkmated, if this move mates. */
+  mate?: string;
 }
 
 /** Positions after each move of a SAN list; [0] is the start. Stops quietly at an unreadable move. */
@@ -14,7 +19,9 @@ export function positions(sans: string[], startFen?: string): Step[] {
   for (const s of sans) {
     try {
       const m = c.move(s);
-      out.push({ fen: c.fen(), from: m.from, to: m.to, san: m.san });
+      const fen = c.fen();
+      const k = c.inCheck() ? kingSquare(fen, c.turn()) ?? undefined : undefined;
+      out.push({ fen, from: m.from, to: m.to, san: m.san, check: k, mate: k && c.isCheckmate() ? k : undefined });
     } catch {
       break;
     }

@@ -47,7 +47,8 @@ export interface BoardProps {
   fen: string;
   /** Shown from Black's side when "b". Heatmaps are already folded to the player's side, so leave them "w". */
   orientation?: "w" | "b";
-  lastMove?: { from?: string; to?: string };
+  /** Highlights the move's squares; a step from positions() also carries check and mate. */
+  lastMove?: { from?: string; to?: string; check?: string; mate?: string };
   /** Arrow for the last move. */
   arrow?: boolean;
   /** 64 values, a8 first: drawn as a heat layer. */
@@ -87,7 +88,7 @@ export function Board({
   className = "",
   light = "#eef1f4",
   dark = "#b9c6d4",
-  speed = 260,
+  speed = 420,
 }: BoardProps) {
   const reduced = useReducedMotion();
   const ids = useRef({ v: 1 });
@@ -109,6 +110,8 @@ export function Board({
     return order;
   }, [heat]);
   const markIdx = new Set(marks.map(sqIndex));
+  const checkIdx = lastMove?.check && !lastMove.mate ? sqIndex(lastMove.check) : -1;
+  const mateIdx = lastMove?.mate ? sqIndex(lastMove.mate) : -1;
   const lm = lastMove?.from && lastMove?.to ? { from: sqIndex(lastMove.from), to: sqIndex(lastMove.to) } : null;
   const dur = reduced ? 0 : speed;
 
@@ -118,7 +121,7 @@ export function Board({
   };
 
   return (
-    <div role="img" aria-label={label} className={`relative aspect-square w-full select-none overflow-hidden ${className}`}>
+    <div role="img" aria-label={mateIdx >= 0 ? `${label} Checkmate.` : checkIdx >= 0 ? `${label} Check.` : label} className={`relative aspect-square w-full select-none overflow-hidden ${className}`}>
       {/* squares + heat */}
       <div className="absolute inset-0 grid grid-cols-8 grid-rows-8">
         {Array.from({ length: 64 }, (_, cell) => {
@@ -131,6 +134,12 @@ export function Board({
           return (
             <div key={cell} className="relative" style={{ background: isLight ? light : dark }}>
               {lm && (i === lm.from || i === lm.to) && <div className="absolute inset-0" style={{ background: "rgba(250,204,21,.42)" }} />}
+              {i === checkIdx && <div className="cl-check absolute inset-0" style={{ background: "radial-gradient(circle, rgba(220,38,38,.95) 0%, rgba(220,38,38,.6) 38%, rgba(220,38,38,0) 72%)" }} />}
+              {i === mateIdx && (
+                <div className="absolute inset-0" style={{ background: "rgba(220,38,38,.9)" }}>
+                  <span className="absolute right-[6%] top-[2%] text-[clamp(8px,1.6vw,13px)] font-extrabold leading-none text-white">#</span>
+                </div>
+              )}
               {heat && (
                 <div
                   className="absolute inset-0 flex items-center justify-center"
@@ -176,7 +185,7 @@ export function Board({
               className="pointer-events-none absolute left-0 top-0 h-[12.5%] w-[12.5%]"
               style={{
                 transform: `translate(${(v % 8) * 100}%, ${Math.floor(v / 8) * 100}%)`,
-                transition: dur ? `transform ${dur}ms cubic-bezier(.3,.7,.2,1), opacity 200ms` : "none",
+                transition: dur ? `transform ${dur}ms cubic-bezier(.33,.66,.2,1), opacity 240ms` : "none",
                 opacity: dim ? 0.35 : 1,
                 willChange: "transform",
               }}

@@ -10,7 +10,7 @@ import type { Color, GameX } from "@/data/types";
 import { clockText, fmt, monthYear, pct } from "@/lib/hooks";
 import { go } from "@/lib/route";
 import { Card, Kicker, Pill, Term } from "@/ui/kit";
-import { ScoreLine } from "./Report";
+import { ScoreLine } from "@/ui/kit";
 
 export function Explorer({ report: r, params, base }: { report: R; params: URLSearchParams; base: string }) {
   const gid = params.get("g");
@@ -148,7 +148,7 @@ function TreeView({ r, color, line, link }: { r: R; color: Color; line: string; 
 const HOW: Record<string, string> = { checkmated: "checkmate", timeout: "time", resigned: "resignation", abandoned: "abandonment", agreed: "agreement", repetition: "repetition", stalemate: "stalemate", insufficient: "insufficient material", timevsinsufficient: "time vs insufficient material", "50move": "the 50-move rule" };
 
 function GameView({ g, back }: { g: GameX; back: () => void }) {
-  const rp = useReplay(g.f.sans, { from: 0, interval: 700 });
+  const rp = useReplay(g.f.sans, { from: 0, interval: 1100 });
   const [review, setReview] = useState<{ evals: Eval[]; done: number } | null>(null);
   const engine = useRef<Engine | null>(null);
   useEffect(() => () => engine.current?.dispose(), []);
