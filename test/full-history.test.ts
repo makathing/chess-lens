@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { existsSync, readFileSync } from "node:fs";
 import { normalize } from "@/data/normalize";
 import { gameFacts } from "@/data/facts";
-import { buildReport, score } from "@/analysis/report";
+import { buildReport, score, timeClasses } from "@/analysis/report";
 import { buildInsights, verdict } from "@/analysis/insights";
 import { personality } from "@/analysis/personality";
 import { buildPlan } from "@/analysis/plan";
@@ -64,5 +64,27 @@ run("full sacarov history", () => {
       `PERSONALITY: ${p.type.name} (streak ${p.streak.name}) :: ${p.traits.map((t) => `${t.name} ${t.value}`).join(", ")}\n` +
         plan.map((s, k) => `PLAN ${k + 1}: ${s.title} · −${s.cost.toFixed(1)}/100 · ${Math.round(s.now * 100)}% → ${Math.round(s.target * 100)}% ${s.rateLabel}`).join("\n"),
     );
+  });
+
+  it("logs the v3 KPIs", () => {
+    const tcs = timeClasses(games);
+    const all = buildReport(games, "all");
+    expect(tcs[0].tc).toBe("all");
+    expect(all.all.n).toBe(tcs[0].n);
+    expect(tcs.slice(1).reduce((a, c) => a + c.n, 0)).toBe(tcs[0].n);
+    for (const rep of [r, all]) {
+      expect(Object.values(rep.how.losses).reduce((a, b) => a + b, 0)).toBe(rep.all.l);
+      expect(Object.values(rep.how.wins).reduce((a, b) => a + b, 0)).toBe(rep.all.w);
+    }
+    const pct = (t: { n: number; pts: number }) => `${Math.round(score(t as never) * 100)}%`;
+    const line = (rep: typeof r) =>
+      `[${rep.tc}] n=${rep.all.n} W/D/L ${rep.all.w}/${rep.all.d}/${rep.all.l}\n` +
+      `  how losses ${JSON.stringify(rep.how.losses)}\n  how wins ${JSON.stringify(rep.how.wins)}\n` +
+      `  favWhite ${rep.kpi.favWhite?.name} (${rep.kpi.favWhite?.t.n}, ${rep.kpi.favWhite && pct(rep.kpi.favWhite.t)}) · favBlack ${rep.kpi.favBlack?.name} (${rep.kpi.favBlack?.t.n}, ${rep.kpi.favBlack && pct(rep.kpi.favBlack.t)})\n` +
+      `  avgOpp ${rep.kpi.avgOppRating.toFixed(1)} · accuracy ${rep.kpi.accuracy?.toFixed(1)} · tcMix ${rep.kpi.tcMix.map((c) => `${c.tc} ${c.n}`).join(", ")}\n` +
+      `  lossBy ${rep.lossBy.opening.map((o) => `${o.name} ${o.t.l}/${o.t.n}`).join("; ")}\n` +
+      `  nemeses ${rep.nemeses.map((o) => `${o.name} ${pct(o.t)} of ${o.t.n}`).join("; ")}\n` +
+      `  oppNames ${rep.oppNames.length}`;
+    console.log(`TIME CLASSES ${tcs.map((c) => `${c.tc} ${c.n}`).join(", ")}\n${line(r)}\n${line(all)}`);
   });
 });

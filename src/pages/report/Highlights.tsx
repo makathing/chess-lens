@@ -47,7 +47,7 @@ export function HighlightsSection({ r, n, explore }: { r: Report; n: number; exp
         </div>
         <div className="border-t-[3px] border-ink pt-3">
           <div className="font-mono text-[26px] font-bold tabular-nums">{fmt(r.form.peak?.r ?? 0)}</div>
-          <div className="text-sm font-bold">Peak rating</div>
+          <div className="text-sm font-bold">Peak {r.tc === "all" ? `${r.ratingTc} ` : ""}rating</div>
           <div className="text-[13px] text-ink-2">best after any game</div>
         </div>
       </div>

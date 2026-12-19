@@ -82,3 +82,23 @@ body {
 .cl-noscroll::-webkit-scrollbar {
   display: none;
 }
+/* Loader: gold halo behind the promoted queen */
+.cl-promo-glow {
+  animation: cl-promo-glow 1.8s ease-in-out infinite;
+}
+@keyframes cl-promo-glow {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(0.9);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cl-promo-glow {
+    animation: none;
+  }
+}

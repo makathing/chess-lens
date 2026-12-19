@@ -39,6 +39,8 @@ export type RawStats = Partial<Record<"chess_blitz" | "chess_rapid" | "chess_bul
 export type Color = "w" | "b";
 export type Outcome = "W" | "D" | "L";
 export type TimeClass = "bullet" | "blitz" | "rapid" | "daily";
+/** A time class, or "all" for every standard game. */
+export type TcFilter = TimeClass | "all";
 
 /** One game from the player's point of view. */
 export interface Game {
@@ -92,4 +94,6 @@ export interface LoadProgress {
   games: number;
   recentFens: string[];
   monthCounts: { month: string; n: number | null }[];
+  /** Profile picture URL, known as soon as the profile loads. */
+  avatar?: string;
 }

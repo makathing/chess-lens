@@ -1,5 +1,5 @@
 import { points } from "@/data/normalize";
-import type { Color, GameX, PieceType, TimeClass } from "@/data/types";
+import type { Color, GameX, PieceType, TcFilter, TimeClass } from "@/data/types";
 import { rankOf } from "@/chess/squares";
 
 export const TREE_DEPTH = 12;
@@ -53,8 +53,21 @@ export interface SigGame {
   why: string;
 }
 
+/** How a decisive game ended. */
+export type HowKey = "checkmated" | "timeout" | "resigned" | "abandoned" | "other";
+export const HOW_KEYS: HowKey[] = ["checkmated", "timeout", "resigned", "abandoned", "other"];
+export const howKey = (how: string): HowKey =>
+  how === "checkmated" || how === "timeout" || how === "resigned" || how === "abandoned" ? how : "other";
+const howTally = (): Record<HowKey, number> => ({ checkmated: 0, timeout: 0, resigned: 0, abandoned: 0, other: 0 });
+
+/** An opening needs this many games before it can show up in lossBy. */
+export const LOSS_BY_MIN = 20;
+/** An opponent needs this many games before they can count as a nemesis. */
+export const NEMESIS_MIN = 5;
+export const OPP_NAMES_MAX = 500;
+
 export interface Report {
-  tc: TimeClass;
+  tc: TcFilter;
   games: GameX[]; // the filtered games, oldest first
   byId: Map<string, GameX>;
   all: Tally;
@@ -79,6 +92,8 @@ export interface Report {
   tree: Record<Color, Tree>;
   sig: { best?: SigGame; fastestMate?: SigGame; longest?: SigGame; toughest?: SigGame };
   rating: { t: number; r: number }[];
+  /** Ratings are separate pools per time class, so with "all" they follow the most-played class only. */
+  ratingTc: TimeClass;
   sessions: { byIndex: { label: string; t: Tally }[]; afterLoss: Tally; afterWin: Tally; count: number };
   examples: {
     backRankMate?: string;
@@ -96,18 +111,43 @@ export interface Report {
   form: { first100: Tally; last100: Tally; lastYear: Tally; bestStreak: number; peak?: { r: number; t: number }; current?: number };
   length: { avgMoves: number; short: Tally; long: Tally };
   variety: { openings: number; for80: number; gambits: Tally };
+  /** How decisive games ended: losses by your result code, wins by the opponent's. Draws excluded. */
+  how: { losses: Record<HowKey, number>; wins: Record<HowKey, number> };
+  /** Openings (by g.opening) with LOSS_BY_MIN+ games, highest loss share first, max 8. */
+  lossBy: { opening: { name: string; t: Tally }[] };
+  /** Opponents met NEMESIS_MIN+ times, worst score first, max 10. Names are lowercase. */
+  nemeses: { name: string; t: Tally }[];
+  kpi: {
+    favWhite?: { name: string; t: Tally };
+    favBlack?: { name: string; t: Tally };
+    avgOppRating: number;
+    /** Mean of g.accuracy where Chess.com reported one, 0–100. */
+    accuracy?: number;
+    tcMix: { tc: TimeClass; n: number }[];
+  };
+  /** Up to OPP_NAMES_MAX most recent distinct opponent usernames, lowercase, newest first. */
+  oppNames: string[];
+  /** Lowercase opponent name → tally, for the names in oppNames. */
+  oppTally: Map<string, Tally>;
 }
 
 const fmtDate = (s: number) => new Date(s * 1000).toLocaleDateString("en-US", { month: "short", year: "numeric" });
 
-export function timeClasses(games: GameX[]): { tc: TimeClass; n: number }[] {
+function classCounts(games: GameX[]): { tc: TimeClass; n: number }[] {
   const m = new Map<TimeClass, number>();
   for (const g of games) if (g.standard) m.set(g.tc, (m.get(g.tc) ?? 0) + 1);
   return [...m.entries()].map(([tc, n]) => ({ tc, n })).sort((a, b) => b.n - a.n);
 }
 
-export function buildReport(allGames: GameX[], tc: TimeClass): Report {
-  const games = allGames.filter((g) => g.standard && g.tc === tc && g.f).sort((a, b) => a.end - b.end);
+/** "all" first (every standard game), then each time class by game count. Empty if there are no standard games. */
+export function timeClasses(games: GameX[]): { tc: TcFilter; n: number }[] {
+  const per = classCounts(games);
+  if (!per.length) return [];
+  return [{ tc: "all", n: per.reduce((a, c) => a + c.n, 0) }, ...per];
+}
+
+export function buildReport(allGames: GameX[], tc: TcFilter): Report {
+  const games = allGames.filter((g) => g.standard && (tc === "all" || g.tc === tc) && g.f).sort((a, b) => a.end - b.end);
   const z64 = () => Array<number>(64).fill(0);
   const heat = { matedAt: z64(), mateGiven: z64(), lostAt: z64(), myDest: z64() };
   const all = tally();
@@ -149,12 +189,23 @@ export function buildReport(allGames: GameX[], tc: TimeClass): Report {
   let moveSum = 0;
   const openingCount = new Map<string, number>();
   const gambits = tally();
+  const how = { losses: howTally(), wins: howTally() };
+  const byOpening = new Map<string, Tally>();
+  const byColourOpening: Record<Color, Map<string, Tally>> = { w: new Map(), b: new Map() };
+  const byOpp = new Map<string, Tally>();
+  let oppRatingSum = 0, accSum = 0, accN = 0;
+  const tallyOf = <K,>(m: Map<K, Tally>, k: K) => {
+    let t = m.get(k);
+    if (!t) m.set(k, (t = tally()));
+    return t;
+  };
 
+  const ratingTc: TimeClass = tc === "all" ? (classCounts(games)[0]?.tc ?? "blitz") : tc;
   for (const g of games) {
     const f = g.f;
     add(all, g);
     add(colour[g.color], g);
-    rating.push({ t: g.end, r: g.myRating });
+    if (g.tc === ratingTc) rating.push({ t: g.end, r: g.myRating });
     f.myDest.forEach((i) => heat.myDest[i]++);
     f.lostAt.forEach((i) => heat.lostAt[i]++);
     if (f.matedAt !== null) {
@@ -231,6 +282,18 @@ export function buildReport(allGames: GameX[], tc: TimeClass): Report {
     if (gameMoves > 50) add(long, g);
     if (g.opening) openingCount.set(g.opening, (openingCount.get(g.opening) ?? 0) + 1);
     if (/gambit/i.test(g.opening)) add(gambits, g);
+    if (g.outcome === "L") how.losses[howKey(g.how)]++;
+    else if (g.outcome === "W") how.wins[howKey(g.how)]++;
+    if (g.opening) {
+      add(tallyOf(byOpening, g.opening), g);
+      add(tallyOf(byColourOpening[g.color], g.opening), g);
+    }
+    if (g.oppName) add(tallyOf(byOpp, g.oppName.toLowerCase()), g);
+    oppRatingSum += g.oppRating;
+    if (typeof g.accuracy === "number" && Number.isFinite(g.accuracy)) {
+      accSum += g.accuracy;
+      accN++;
+    }
     if (g.outcome !== "D") {
       const key = g.outcome as "W" | "L";
       for (let mv = 1; mv <= 60 && mv < f.material.length; mv++) {
@@ -274,6 +337,31 @@ export function buildReport(allGames: GameX[], tc: TimeClass): Report {
     for80++;
   }
 
+  const lossShare = (t: Tally) => (t.n ? t.l / t.n : 0);
+  const lossByOpening = [...byOpening.entries()]
+    .filter(([, t]) => t.n >= LOSS_BY_MIN)
+    .map(([name, t]) => ({ name, t }))
+    .sort((a, b) => lossShare(b.t) - lossShare(a.t) || b.t.n - a.t.n)
+    .slice(0, 8);
+  const nemeses = [...byOpp.entries()]
+    .filter(([, t]) => t.n >= NEMESIS_MIN)
+    .map(([name, t]) => ({ name, t }))
+    .sort((a, b) => score(a.t) - score(b.t) || b.t.n - a.t.n)
+    .slice(0, 10);
+  const favourite = (c: Color) => {
+    let top: { name: string; t: Tally } | undefined;
+    for (const [name, t] of byColourOpening[c]) if (!top || t.n > top.t.n) top = { name, t };
+    return top;
+  };
+  const oppNames: string[] = [];
+  const oppTally = new Map<string, Tally>();
+  for (let i = games.length - 1; i >= 0 && oppNames.length < OPP_NAMES_MAX; i--) {
+    const name = games[i].oppName?.toLowerCase();
+    if (!name || oppTally.has(name)) continue;
+    oppNames.push(name);
+    oppTally.set(name, byOpp.get(name)!);
+  }
+
   const moveCount = (g: GameX) => Math.ceil(g.f.plies / 2);
   const sig: Report["sig"] = {};
   if (best) sig.best = { id: best.id, label: "Best win", why: `Beat a ${best.oppRating.toLocaleString("en-US")} · ${fmtDate(best.end)} · ${howWon(best.how)}` };
@@ -305,9 +393,22 @@ export function buildReport(allGames: GameX[], tc: TimeClass): Report {
     conversion,
     comeback,
     vsRating,
-    form: form(games),
+    ratingTc,
+    form: form(games, ratingTc),
     length: { avgMoves: games.length ? moveSum / games.length : 0, short, long },
     variety: { openings: openingCount.size, for80, gambits },
+    how,
+    lossBy: { opening: lossByOpening },
+    nemeses,
+    kpi: {
+      favWhite: favourite("w"),
+      favBlack: favourite("b"),
+      avgOppRating: games.length ? oppRatingSum / games.length : 0,
+      accuracy: accN ? accSum / accN : undefined,
+      tcMix: classCounts(games),
+    },
+    oppNames,
+    oppTally,
   };
 }
 
@@ -320,7 +421,8 @@ function resultWord(g: GameX) {
   return g.how === "timeout" ? "lost on time" : g.how === "checkmated" ? "lost to mate" : "lost";
 }
 
-function form(games: GameX[]): Report["form"] {
+function form(games: GameX[], ratingTc: TimeClass): Report["form"] {
+  const rated = games.filter((g) => g.tc === ratingTc);
   const first100 = tally(), last100 = tally(), lastYear = tally();
   games.slice(0, 100).forEach((g) => add(first100, g));
   games.slice(-100).forEach((g) => add(last100, g));
@@ -331,9 +433,9 @@ function form(games: GameX[]): Report["form"] {
   for (const g of games) {
     run = g.outcome === "W" ? run + 1 : 0;
     best = Math.max(best, run);
-    if (!peak || g.myRating > peak.r) peak = { r: g.myRating, t: g.end };
   }
-  return { first100, last100, lastYear, bestStreak: best, peak, current: games[games.length - 1]?.myRating };
+  for (const g of rated) if (!peak || g.myRating > peak.r) peak = { r: g.myRating, t: g.end };
+  return { first100, last100, lastYear, bestStreak: best, peak, current: rated[rated.length - 1]?.myRating };
 }
 
 /** A session is a run of games with less than 30 minutes between them. */

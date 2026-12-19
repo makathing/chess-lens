@@ -25,7 +25,8 @@ export async function loadPlayer(
   const monthCounts: LoadProgress["monthCounts"] = archives.map((a) => ({ month: monthOf(a), n: null })).reverse();
   const games: Game[] = [];
   const recentFens: string[] = [];
-  onProgress({ monthsDone: 0, monthsTotal: archives.length, month: "", games: 0, recentFens, monthCounts }, games);
+  const avatar = profile.avatar;
+  onProgress({ monthsDone: 0, monthsTotal: archives.length, month: "", games: 0, recentFens, monthCounts, avatar }, games);
 
   for (let i = 0; i < archives.length; i++) {
     const url = archives[i];
@@ -41,7 +42,7 @@ export async function loadPlayer(
     if (slot) slot.n = mine.length;
     for (const g of mine.slice(-2)) if (g.fen) recentFens.unshift(g.fen);
     recentFens.splice(6);
-    onProgress({ monthsDone: i + 1, monthsTotal: archives.length, month, games: games.length, recentFens: [...recentFens], monthCounts: [...monthCounts] }, games);
+    onProgress({ monthsDone: i + 1, monthsTotal: archives.length, month, games: games.length, recentFens: [...recentFens], monthCounts: [...monthCounts], avatar }, games);
   }
   games.sort((a, b) => a.end - b.end);
   return { profile, stats, games, months: archives.length };

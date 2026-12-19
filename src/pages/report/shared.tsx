@@ -1,57 +1,43 @@
-import { useEffect, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Board } from "@/board/Board";
 import { useReplay } from "@/board/useReplay";
 import { useInView } from "@/lib/hooks";
+import { sectionHref, type SectionId } from "@/lib/route";
+import { SectionIcon } from "@/ui/icons";
 import { Info } from "@/ui/kit";
 
-export const SECTIONS = [
+export type { SectionId };
+
+export const SECTIONS: readonly { id: SectionId; label: string }[] = [
+  { id: "overview", label: "Overview" },
   { id: "you", label: "You" },
   { id: "form", label: "Form" },
   { id: "leaks", label: "Points lost" },
   { id: "decided", label: "Turning points" },
+  { id: "opponents", label: "Opponents" },
   { id: "openings", label: "Openings" },
   { id: "games", label: "Best games" },
   { id: "plan", label: "Plan" },
-] as const;
-export type SectionId = (typeof SECTIONS)[number]["id"];
+];
+export const sectionLabel = (id: SectionId) => SECTIONS.find((s) => s.id === id)?.label ?? id;
 
 export const explorerHref = (base: string, tc: string, q: string) => `#${base}/explore?tc=${tc}&${q}`;
 
-const reduceMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-export const jumpTo = (id: string) => (e: React.MouseEvent) => {
-  e.preventDefault(); // keep the hash router's route
-  document.getElementById(`s-${id}`)?.scrollIntoView({ behavior: reduceMotion() ? "auto" : "smooth" });
-};
-
-/** Sticky 1–7 bar; the section in view is filled in. */
-export function SectionNav({ ids }: { ids: SectionId[] }) {
-  const [active, setActive] = useState<SectionId>(ids[0]);
-  useEffect(() => {
-    const els = ids.map((id) => document.getElementById(`s-${id}`)).filter((x): x is HTMLElement => !!x);
-    const io = new IntersectionObserver(
-      (entries) => {
-        const hit = entries.filter((e) => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
-        if (hit) setActive(hit.target.id.slice(2) as SectionId);
-      },
-      { rootMargin: "-80px 0px -60% 0px" },
-    );
-    els.forEach((el) => io.observe(el));
-    return () => io.disconnect();
-  }, [ids]);
+/** Sticky bar of report pages; the current one is filled in. Scrolls sideways on narrow screens. */
+export function SectionNav({ ids, active, base, tc }: { ids: SectionId[]; active: SectionId; base: string; tc: string }) {
   return (
     <nav aria-label="Report sections" className="sticky top-2 z-20 -mx-1 cl-noscroll overflow-x-auto rounded-2xl border-[1.5px] border-ink bg-[#fbfaf7]/95 p-1.5 backdrop-blur">
       <ol className="flex min-w-max gap-1">
-        {SECTIONS.filter((s) => ids.includes(s.id)).map((s, k) => {
+        {SECTIONS.filter((s) => ids.includes(s.id)).map((s) => {
           const on = s.id === active;
           return (
             <li key={s.id}>
               <a
-                href={`#s-${s.id}`}
-                onClick={jumpTo(s.id)}
-                aria-current={on ? "true" : undefined}
+                href={sectionHref(base, s.id, tc)}
+                aria-current={on ? "page" : undefined}
                 className={`flex h-9 items-center gap-2 rounded-[10px] px-3 text-[13.5px] font-semibold transition-colors ${on ? "bg-ink text-white" : "text-ink hover:bg-accent-soft"}`}
               >
-                <span className="font-mono text-xs opacity-70">{k + 1}</span>
+                <SectionIcon id={s.id} size={16} />
                 {s.label}
               </a>
             </li>

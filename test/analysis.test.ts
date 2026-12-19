@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { normalize, openingFromEco, parseTimeControl } from "@/data/normalize";
 import { gameFacts, parseClocks } from "@/data/facts";
-import { buildReport, score, sessions } from "@/analysis/report";
+import { buildReport, score, sessions, timeClasses } from "@/analysis/report";
 import { buildInsights, confidence, wilsonHalfWidth } from "@/analysis/insights";
 import { kingSquare, rel, sqIndex, sqName } from "@/chess/squares";
 import { numbered, openingName } from "@/chess/openings";
@@ -165,5 +165,65 @@ describe("v2 analysis", () => {
     expect(targetFor(0.33, false)).toBeCloseTo(0.264, 6);
     expect(targetFor(0.1, false)).toBeCloseTo(0.07, 6);
     for (const step of buildPlan(buildInsights(r))) expect(step.target).toBeLessThan(step.now + (step.higherIsBetter ? 1 : 0));
+  });
+});
+
+describe("v3 analysis", () => {
+  const r = buildReport(games, "blitz");
+  // a second time class so "all" spans more than one
+  const mixed: GameX[] = [...games, ...games.slice(0, 7).map((g) => ({ ...g, id: g.id + "#r", tc: "rapid" as const }))];
+  it("sums how-losses to all losses and how-wins to all wins", () => {
+    expect(Object.values(r.how.losses).reduce((a, b) => a + b, 0)).toBe(r.all.l);
+    expect(Object.values(r.how.wins).reduce((a, b) => a + b, 0)).toBe(r.all.w);
+    expect(r.how.losses.timeout).toBe(12);
+  });
+  it("lists \"all\" first with every standard game", () => {
+    const tcs = timeClasses(mixed);
+    expect(tcs[0].tc).toBe("all");
+    expect(tcs[0].n).toBe(tcs.slice(1).reduce((a, c) => a + c.n, 0));
+    const all = buildReport(mixed, "all");
+    expect(all.tc).toBe("all");
+    expect(all.all.n).toBe(tcs[0].n);
+    expect(all.kpi.tcMix.reduce((a, c) => a + c.n, 0)).toBe(all.all.n);
+    expect(buildReport(mixed, "rapid").all.n).toBe(7);
+  });
+  it("picks the most-played White opening as favourite", () => {
+    const counts = new Map<string, number>();
+    for (const g of games) if (g.color === "w" && g.opening) counts.set(g.opening, (counts.get(g.opening) ?? 0) + 1);
+    const max = Math.max(...counts.values());
+    expect(r.kpi.favWhite).toBeDefined();
+    expect(r.kpi.favWhite!.t.n).toBe(max);
+    expect(counts.get(r.kpi.favWhite!.name)).toBe(max);
+  });
+  it("lists nemeses with 5+ games, worst score first", () => {
+    expect(r.nemeses.length).toBeLessThanOrEqual(10);
+    r.nemeses.forEach((x, k) => {
+      expect(x.t.n).toBeGreaterThanOrEqual(5);
+      if (k) expect(score(r.nemeses[k - 1].t)).toBeLessThanOrEqual(score(x.t));
+    });
+  });
+  it("keeps opening losses to 20+ games, highest loss share first", () => {
+    expect(r.lossBy.opening.length).toBeLessThanOrEqual(8);
+    r.lossBy.opening.forEach((x, k) => {
+      expect(x.t.n).toBeGreaterThanOrEqual(20);
+      if (k) expect(r.lossBy.opening[k - 1].t.l / r.lossBy.opening[k - 1].t.n).toBeGreaterThanOrEqual(x.t.l / x.t.n);
+    });
+  });
+  it("lists distinct lowercase opponents, at most 500, with tallies", () => {
+    expect(new Set(r.oppNames).size).toBe(r.oppNames.length);
+    expect(r.oppNames.length).toBeLessThanOrEqual(500);
+    expect(r.oppNames.length).toBeGreaterThan(0);
+    for (const name of r.oppNames) {
+      expect(name).toBe(name.toLowerCase());
+      expect(r.oppTally.get(name)!.n).toBeGreaterThan(0);
+    }
+    expect(r.oppNames[0]).toBe(r.games.at(-1)!.oppName.toLowerCase());
+  });
+  it("averages opponent rating and accuracy over the games", () => {
+    expect(r.kpi.avgOppRating).toBeCloseTo(games.reduce((a, g) => a + g.oppRating, 0) / games.length, 6);
+    if (r.kpi.accuracy !== undefined) {
+      expect(r.kpi.accuracy).toBeGreaterThan(0);
+      expect(r.kpi.accuracy).toBeLessThanOrEqual(100);
+    }
   });
 });

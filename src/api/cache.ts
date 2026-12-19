@@ -1,4 +1,4 @@
-import { get, set } from "idb-keyval";
+import { get, getMany, set } from "idb-keyval";
 import type { RawGame } from "@/data/types";
 
 /**
@@ -24,5 +24,26 @@ export async function writeMonth(url: string, games: RawGame[]): Promise<void> {
     await set(KEY(url), games);
   } catch {
     /* storage full or unavailable: fine, we just refetch next time */
+  }
+}
+
+/**
+ * Opponent countries: a player's country rarely changes, so each lookup is kept for good.
+ * Value is an ISO2-style code from Chess.com ("US", "XE"), or "" when unknown or not found.
+ */
+const OPP_KEY = (name: string) => `opp:v1:${name.toLowerCase()}`;
+
+export async function readOppCountries(names: string[]): Promise<(string | undefined)[]> {
+  try {
+    return await getMany<string>(names.map(OPP_KEY));
+  } catch {
+    return names.map(() => undefined);
+  }
+}
+export async function writeOppCountry(name: string, code: string): Promise<void> {
+  try {
+    await set(OPP_KEY(name), code);
+  } catch {
+    /* no storage: we just look it up again next time */
   }
 }
